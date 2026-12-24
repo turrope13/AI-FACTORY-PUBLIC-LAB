@@ -15,3 +15,9 @@ This is a public synthetic engineering test lab. It must not contain actual appl
 - Initial hardware and synthetic parallel workers: https://github.com/turrope13/AI-FACTORY-PUBLIC-LAB/actions/runs/51619306724
 - Android SDK, Gradle and PostgreSQL: https://github.com/turrope13/AI-FACTORY-PUBLIC-LAB/actions/runs/51619567096 (toolchain passed; anonymous FreeAI HTTP 503).
 - Pinned Pi, Context Mode and Godot checks: https://github.com/turrope13/AI-FACTORY-PUBLIC-LAB/actions/runs/51619815883
+
+- CPU-only Qwen model test: https://github.com/turrope13/AI-FACTORY-PUBLIC-LAB/actions/runs/51620253753 (both synthetic requests passed, checksum-verified weights and runtime; no API credential).
+- Two Pi sessions using localhost model: https://github.com/turrope13/AI-FACTORY-PUBLIC-LAB/actions/runs/51620518558 (test run dispatched).
+
+## Local model lane
+The CPU smoke workflow uses Qwen2.5-Coder-1.5B-Instruct Q4_K_M under Apache 2.0 and llama.cpp, with the model's published SHA-256 verified before use. The inference server listens only on 127.0.0.1 and is stopped at job exit. The local model is a limited fallback, not evidence of production-level coding quality. No external API or credentials are required for inference. No real project is connected.
