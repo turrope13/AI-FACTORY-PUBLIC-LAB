@@ -1,11 +1,11 @@
-name: Structured synthetic code proposal comparison
+name: Context Mode real retrieval and token comparison
 on:
   push:
-    branches: [petro/synthetic-code-proposal-002]
+    branches: [petro/context-token-001]
 permissions:
   contents: read
 concurrency:
-  group: synthetic-code-proposal-002
+  group: context-token-001
   cancel-in-progress: false
 jobs:
   local-inference:
@@ -17,9 +17,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Test deterministic proposal validator
-        run: python3 -B experiments/bounded_expression.py
-      - name: Verify local CPU inference and two independent requests
+      - name: Test synthetic context harness syntax
+        run: python3 -B -c 'import ast; ast.parse(open("experiments/context_token.py").read())'
+      - name: Measure actual local Context Mode retrieval and prompt tokens
         shell: bash
         run: |
           set -euo pipefail
@@ -48,41 +48,12 @@ jobs:
             sleep 1
           done
           curl -fsS --max-time 5 http://127.0.0.1:9931/health
-          python3 - <<'PY'
-          import json, urllib.request, concurrent.futures, re
-          tasks=[("review","In Python, what does len([1, 2, 3]) return? Reply with only the integer.",3),("test","In Python, what does 6 * 7 return? Reply with only the integer.",42)]
-          def run(task):
-              role,prompt,expected=task
-              data={"model":"local-qwen","messages":[{"role":"user","content":prompt}],"temperature":0,"max_tokens":24,"stream":False}
-              req=urllib.request.Request("http://127.0.0.1:9931/v1/chat/completions",data=json.dumps(data).encode(),headers={"Content-Type":"application/json"})
-              with urllib.request.urlopen(req,timeout=90) as r:
-                  response=json.load(r)
-              answer=response["choices"][0]["message"]["content"].strip()
-              assert re.fullmatch(str(expected)+r"[.!]?",answer), (role,answer)
-              print("LOCAL_MODEL_ROLE_PASS",role,"tokens",response.get("usage",{}).get("completion_tokens"))
-          with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-              list(pool.map(run,tasks))
-          PY
-          echo LOCAL_MODEL_PARALLEL_PASS
           export HOME="$(mktemp -d)"
           export PATH="/opt/hostedtoolcache/node/24.22.3/x64/bin:$HOME/tools/bin:$PATH"
-          npm install --prefix "$HOME/tools" --global --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.11.0
-          mkdir -p "$HOME/.pi/agent" "$tmp/synthetic"
-          cat >"$HOME/.pi/agent/models.json" <<'JSON'
-          {"providers":{"local":{"baseUrl":"http://127.0.0.1:9931/v1","api":"openai-completions","apiKey":"none","models":[{"id":"local-qwen","name":"Local Qwen 1.5B","contextWindow":16384,"maxTokens":96}]}}}
-          JSON
-          cd "$tmp/synthetic"
+          npm install --prefix "$HOME/tools" --global --ignore-scripts --no-audit --no-fund context-mode@2.2.23
+          server_js="$(npm root --prefix "$HOME/tools" --global)/context-mode/server.mjs"
+          test -f "$server_js"
+          mkdir "$tmp/synthetic-index"
+          cd "$tmp/synthetic-index"
           git init -q
-          export PI_OFFLINE=1
-          timeout 90 pi --provider local --model local-qwen --no-tools --no-mcp --no-context-files --no-session --print "Repair this invented Python expression: def clamp(x, lo, hi): return max(x, hi). For lo <= hi, return x clipped to the inclusive interval. Reply with ONLY a single Python expression using x, lo, hi, min, max, integers or arithmetic; no function definition." >clamp.txt 2>clamp.err &
-          pid1=$!
-          timeout 90 pi --provider local --model local-qwen --no-tools --no-mcp --no-context-files --no-session --print "Fix this invented Python bug: def ceildiv(n, d): return n // d. For any integer n and positive integer d, round n/d toward positive infinity. Reply with ONLY one Python expression using n, d, integers, arithmetic and //; no function definition." >ceildiv.txt 2>ceildiv.err &
-          pid2=$!
-          s1=0; wait "$pid1" || s1=$?
-          s2=0; wait "$pid2" || s2=$?
-          echo "PI_EXIT_CODES $s1 $s2"
-          test "$s1" -eq 0 && test "$s2" -eq 0
-          v1=0; python3 -B "$validator" clamp clamp.txt || v1=$?
-          v2=0; python3 -B "$validator" ceildiv ceildiv.txt || v2=$?
-          echo "PROPOSAL_GATE_EXIT_CODES $v1 $v2"
-          python3 -B "$GITHUB_WORKSPACE/experiments/structured_proposals.py"
+          timeout 150 python3 -B "$GITHUB_WORKSPACE/experiments/context_token.py" "$server_js"
