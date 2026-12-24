@@ -1,0 +1,55 @@
+name: Authenticated FreeAI smoke
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: freeai-live
+  cancel-in-progress: false
+jobs:
+  free-model:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fixed synthetic prompts and allowlisted tool request
+        env:
+          FREEAI_API_KEY: ${{ secrets.FREEAI_API_KEY }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.request, urllib.error
+          token = os.environ.get("FREEAI_API_KEY")
+          if not token:
+              sys.exit("Missing FREEAI_API_KEY. No external request made.")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          def ask(messages, **extra):
+              payload = {"model": "auto/coding:free", "messages": messages, "max_tokens": 256, "stream": False, **extra}
+              req = urllib.request.Request("https://www.freeai.com/api/v1/chat/completions", data=json.dumps(payload).encode(), headers={"Authorization":"Bearer "+token, "Content-Type":"application/json"}, method="POST")
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(req, timeout=60) as response:
+                      data = json.loads(response.read(1048576))
+                  return data["choices"][0]["message"]
+              except urllib.error.HTTPError as error:
+                  sys.exit(f"FreeAI HTTP {error.code}; no retry or fallback")
+              except Exception as error:
+                  sys.exit(f"FreeAI request failed ({type(error).__name__})")
+          message = ask([{"role":"user","content":"Reply exactly with the digits 42."}])
+          if message.get("content","").strip() != "42":
+              sys.exit("Unexpected synthetic answer")
+          print("FREE_MODEL_CHAT_PASS")
+          tools = [{"type":"function","function":{"name":"read_demo","description":"Return an invented sample only","parameters":{"type":"object","properties":{"name":{"type":"string","enum":["demo.py"]}},"required":["name"],"additionalProperties":False}}}]
+          msg = ask([{"role":"user","content":"Call read_demo with name demo.py. Do not write an ordinary answer."}], tools=tools, tool_choice={"type":"function","function":{"name":"read_demo"}})
+          calls = msg.get("tool_calls") or []
+          if len(calls) != 1:
+              sys.exit("Expected exactly one tool call")
+          try:
+              call = calls[0]["function"]
+              assert call["name"] == "read_demo"
+              assert json.loads(call["arguments"]) == {"name":"demo.py"}
+          except Exception:
+              sys.exit("Invalid tool request; no execution")
+          print("FREE_MODEL_TOOL_REQUEST_PASS")
+          # Deliberately do not execute model code or grant filesystem/shell access.
+          PY
