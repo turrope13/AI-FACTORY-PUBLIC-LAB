@@ -1,0 +1,63 @@
+name: Cloud engineering preflight
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: cloud-preflight
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Machine inventory
+        shell: bash
+        run: |
+          set -eu
+          printf 'Architecture: '; uname -m
+          printf 'Logical CPUs: '; nproc
+          free -h
+          df -h .
+          for cmd in java javac gradle sdkmanager adb godot godot4 python3 psql pg_config node npm docker git; do
+            printf '%s: ' "$cmd"
+            command -v "$cmd" || true
+          done
+          if command -v java >/dev/null; then java -version; fi
+          if command -v gradle >/dev/null; then gradle --version; fi
+          if command -v node >/dev/null; then node --version; fi
+          if command -v python3 >/dev/null; then python3 --version; fi
+          if command -v psql >/dev/null; then psql --version; fi
+          if [ -n "${ANDROID_HOME:-}" ]; then
+            echo "Android SDK found"
+            ls -1 "$ANDROID_HOME/platforms" || true
+            ls -1 "$ANDROID_HOME/build-tools" || true
+          fi
+      - name: Synthetic Python and Java compilation
+        shell: bash
+        run: |
+          set -eu
+          python3 -c 'assert sum(range(1, 10)) == 45; print("PYTHON_PASS")'
+          if command -v javac >/dev/null; then
+            tmp="$(mktemp -d)"
+            cd "$tmp"
+            printf '%s\n' 'class Smoke { public static void main(String[] args) { if (6 * 7 != 42) throw new AssertionError(); System.out.println("JAVA_PASS"); } }' > Smoke.java
+            javac Smoke.java
+            java Smoke
+          else
+            echo "JAVA_NOT_INSTALLED"
+          fi
+  parallel-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    strategy:
+      max-parallel: 2
+      matrix:
+        worker: [review, test]
+    steps:
+      - name: Synthetic independent worker
+        shell: bash
+        env:
+          WORKER: ${{ matrix.worker }}
+        run: |
+          set -eu
+          python3 -c 'import os; assert os.environ["WORKER"] in ("review", "test"); print("SYNTHETIC_WORKER_PASS", os.environ["WORKER"])'
