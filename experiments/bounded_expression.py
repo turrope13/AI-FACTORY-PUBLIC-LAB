@@ -90,7 +90,9 @@ if __name__ == "__main__":
             p = Path(path)
             if p.stat().st_size > 512: raise ValueError("response size")
             count = validate(task, p.read_text(encoding="utf-8"))
-        except (ValueError, SyntaxError, KeyError, ZeroDivisionError, UnicodeError, OSError):
-            print("PROPOSAL_REJECTED", task)
+        except (ValueError, SyntaxError, KeyError, ZeroDivisionError, UnicodeError, OSError) as exc:
+            known = {"not a single expression", "expression length", "expression size", "unsupported expression", "value bound", "semantic mismatch", "response size"}
+            reason = str(exc) if type(exc) is ValueError and str(exc) in known else type(exc).__name__
+            print("PROPOSAL_REJECTED", task, reason)
             raise SystemExit(1)
         print("PROPOSAL_ACCEPTED", task, "cases", count)

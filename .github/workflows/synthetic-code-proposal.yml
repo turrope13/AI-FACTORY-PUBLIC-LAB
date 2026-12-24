@@ -1,11 +1,11 @@
-name: Bounded synthetic code proposal
+name: Structured synthetic code proposal comparison
 on:
   push:
-    branches: [petro/synthetic-code-proposal-001]
+    branches: [petro/synthetic-code-proposal-002]
 permissions:
   contents: read
 concurrency:
-  group: synthetic-code-proposal-001
+  group: synthetic-code-proposal-002
   cancel-in-progress: false
 jobs:
   local-inference:
@@ -85,4 +85,4 @@ jobs:
           v1=0; python3 -B "$validator" clamp clamp.txt || v1=$?
           v2=0; python3 -B "$validator" ceildiv ceildiv.txt || v2=$?
           echo "PROPOSAL_GATE_EXIT_CODES $v1 $v2"
-          test "$v1" -eq 0 && test "$v2" -eq 0
+          python3 -B "$GITHUB_WORKSPACE/experiments/structured_proposals.py"
