@@ -1,17 +1,17 @@
-name: Structured synthetic code proposal comparison
+name: 7B local model comparison
 on:
   push:
-    branches: [petro/synthetic-code-proposal-002]
+    branches: [petro/synthetic-code-proposal-003]
 permissions:
   contents: read
 concurrency:
-  group: synthetic-code-proposal-002
+  group: synthetic-code-proposal-003
   cancel-in-progress: false
 jobs:
   local-inference:
     if: github.repository == 'turrope13/AI-FACTORY-PUBLIC-LAB' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
@@ -37,9 +37,9 @@ jobs:
           server="$(find "$tmp/runtime" -type f -name llama-server -print -quit)"
           test -x "$server"
           export LD_LIBRARY_PATH="$(dirname "$server"):${LD_LIBRARY_PATH:-}"
-          curl -fsSL --max-time 240 'https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf' -o model.gguf
-          echo 'cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046  model.gguf' | sha256sum -c -
-          "$server" -m model.gguf --alias local-qwen --host 127.0.0.1 --port 9931 -t 4 -ngl 0 -c 32768 --parallel 2 >server.log 2>&1 &
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 480 --max-filesize 5000000000 'https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q4_k_m.gguf' -o model.gguf
+          echo '509287f78cb4d4cf6b3843734733b914b2c158e43e22a7f4bf5e963800894d3c  model.gguf' | sha256sum -c -
+          "$server" -m model.gguf --alias local-qwen --host 127.0.0.1 --port 9931 -t 4 -ngl 0 -c 8192 --parallel 2 >server.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for i in $(seq 1 60); do
@@ -69,14 +69,14 @@ jobs:
           npm install --prefix "$HOME/tools" --global --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent@1.11.0
           mkdir -p "$HOME/.pi/agent" "$tmp/synthetic"
           cat >"$HOME/.pi/agent/models.json" <<'JSON'
-          {"providers":{"local":{"baseUrl":"http://127.0.0.1:9931/v1","api":"openai-completions","apiKey":"none","models":[{"id":"local-qwen","name":"Local Qwen 1.5B","contextWindow":16384,"maxTokens":96}]}}}
+          {"providers":{"local":{"baseUrl":"http://127.0.0.1:9931/v1","api":"openai-completions","apiKey":"none","models":[{"id":"local-qwen","name":"Local Qwen 7B","contextWindow":4096,"maxTokens":96}]}}}
           JSON
           cd "$tmp/synthetic"
           git init -q
           export PI_OFFLINE=1
-          timeout 90 pi --provider local --model local-qwen --no-tools --no-mcp --no-context-files --no-session --print "Repair this invented Python expression: def clamp(x, lo, hi): return max(x, hi). For lo <= hi, return x clipped to the inclusive interval. Reply with ONLY a single Python expression using x, lo, hi, min, max, integers or arithmetic; no function definition." >clamp.txt 2>clamp.err &
+          timeout 150 pi --provider local --model local-qwen --no-tools --no-mcp --no-context-files --no-session --print "Repair this invented Python expression: def clamp(x, lo, hi): return max(x, hi). For lo <= hi, return x clipped to the inclusive interval. Reply with ONLY a single Python expression using x, lo, hi, min, max, integers or arithmetic; no function definition." >clamp.txt 2>clamp.err &
           pid1=$!
-          timeout 90 pi --provider local --model local-qwen --no-tools --no-mcp --no-context-files --no-session --print "Fix this invented Python bug: def ceildiv(n, d): return n // d. For any integer n and positive integer d, round n/d toward positive infinity. Reply with ONLY one Python expression using n, d, integers, arithmetic and //; no function definition." >ceildiv.txt 2>ceildiv.err &
+          timeout 150 pi --provider local --model local-qwen --no-tools --no-mcp --no-context-files --no-session --print "Fix this invented Python bug: def ceildiv(n, d): return n // d. For any integer n and positive integer d, round n/d toward positive infinity. Reply with ONLY one Python expression using n, d, integers, arithmetic and //; no function definition." >ceildiv.txt 2>ceildiv.err &
           pid2=$!
           s1=0; wait "$pid1" || s1=$?
           s2=0; wait "$pid2" || s2=$?
