@@ -1,0 +1,63 @@
+name: Toolchain and anonymous API checks
+on:
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: compatibility
+  cancel-in-progress: false
+jobs:
+  toolchains:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - name: Android SDK 35 and Gradle offline build
+        shell: bash
+        run: |
+          set -eu
+          test -s "$ANDROID_HOME/platforms/android-35/android.jar"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" version
+          tmp="$(mktemp -d)"
+          cd "$tmp"
+          mkdir -p src/main/java
+          printf '%s\n' "rootProject.name = 'synthetic-smoke'" > settings.gradle
+          printf '%s\n' "plugins { id 'java' }" > build.gradle
+          printf '%s\n' 'class Main { public static void main(String[] args) { System.out.println("GRADLE_BUILD_PASS"); } }' > src/main/java/Main.java
+          gradle --offline --no-daemon classes
+          java -cp build/classes/java/main Main
+      - name: PostgreSQL local SQL test
+        shell: bash
+        run: |
+          set -eu
+          sudo systemctl start postgresql
+          result="$(sudo -u postgres psql -X -v ON_ERROR_STOP=1 -Atqc 'SELECT 6 * 7')"
+          test "$result" = 42
+          echo POSTGRES_SQL_PASS
+      - name: Node alternate runtimes and Python 3.11 inventory
+        shell: bash
+        run: |
+          command -v python3.11 || true
+          ls -1 /opt/hostedtoolcache/node/ || true
+          ls -1 /opt/hostedtoolcache/Python/ || true
+  anonymous-freeai:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Documented anonymous fixed sample
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, sys
+          req=urllib.request.Request("https://www.freeai.com/api/v1/test", data=b'{"sample":"math"}', headers={"Content-Type":"application/json"}, method="POST")
+          try:
+              with urllib.request.urlopen(req,timeout=60) as response:
+                  data=json.loads(response.read(1048576))
+              answer=data["choices"][0]["message"]["content"]
+          except urllib.error.HTTPError as error:
+              sys.exit(f"FreeAI HTTP {error.code}, no retry")
+          except Exception as error:
+              sys.exit(f"FreeAI sample failed ({type(error).__name__})")
+          if not isinstance(answer,str) or "4" not in answer:
+              sys.exit("Unexpected sample answer")
+          print("FREEAI_ANONYMOUS_SAMPLE_PASS")
+          PY
